@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>이중언어 단어 매칭 게임</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .perspective { perspective: 1000px; }
+        .preserve-3d { transform-style: preserve-3d; }
+        .backface-hidden { backface-visibility: hidden; }
+        .rotate-y-180 { transform: rotateY(180deg); }
+        .card-inner { transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1); }
+        
+        @keyframes pop {
+            0% { transform: scale(1) rotateY(180deg); }
+            50% { transform: scale(1.1) rotateY(180deg); }
+            100% { transform: scale(1) rotateY(180deg); }
+        }
+        .matched .card-inner { animation: pop 0.4s ease-in-out; }
+        .matched .card-back {
+            background-color: #dcfce7;
+            border-color: #22c55e;
+            color: #166534;
+        }
+    </style>
+</head>
+<body class="bg-blue-50 min-h-screen font-sans flex flex-col items-center py-8">
+
+    <div class="max-w-3xl w-full px-4">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-blue-800 mb-2">함께! 이룸 언어 매칭 게임</h1>
+            <p class="text-gray-600 mb-6">그림과 단어를 보고 짝을 맞춰보세요!</p>
+            
+            <div class="flex justify-center gap-4 mb-4">
+                <button id="btn-cambodia" class="px-6 py-2 rounded-full font-bold text-white bg-blue-600 hover:bg-blue-700 transition shadow-md border-2 border-blue-600" onclick="setLanguage('cambodia')">
+                    캄보디아어
+                </button>
+                <button id="btn-vietnam" class="px-6 py-2 rounded-full font-bold text-gray-700 bg-white hover:bg-gray-100 transition shadow-md border-2 border-transparent" onclick="setLanguage('vietnam')">
+                    베트남어
+                </button>
+            </div>
+            
+            <div id="timer-display" class="text-xl font-bold text-red-600 mb-4 hidden">
+                그림과 단어를 외우세요! <span id="time-left" class="text-3xl">10</span>초
+            </div>
+            
+            <div class="flex justify-between items-center bg-white p-4 rounded-xl shadow-sm border border-gray-200">
+                <div class="text-lg font-semibold text-gray-700">
+                    시도 횟수: <span id="moves-count" class="text-blue-600 text-xl">0</span>
+                </div>
+                <button onclick="initGame()" class="px-4 py-2 bg-yellow-400 hover:bg-yellow-500 text-yellow-900 font-bold rounded-lg transition shadow-sm">
+                    다시 하기
+                </button>
+            </div>
+        </header>
+
+        <div id="game-board" class="grid grid-cols-3 md:grid-cols-4 gap-3 md:gap-4 perspective"></div>
+
+        <div id="success-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden z-50">
+            <div class="bg-white rounded-2xl p-8 max-w-sm w-full mx-4 text-center transform scale-95 transition-transform duration-300">
+                <div class="text-6xl mb-4">🎉</div>
+                <h2 class="text-2xl font-bold text-gray-800 mb-2">참 잘했어요!</h2>
+                <p class="text-gray-600 mb-6">모든 단어를 맞췄습니다.<br>총 <span id="final-moves" class="font-bold text-blue-600">0</span>번 만에 성공!</p>
+                <button onclick="closeModalAndRestart()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition shadow-lg">
+                    한 번 더 하기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 각 단어에 대응하는 아이콘 (SVG 스니펫)
+        const icons = {
+            toilet: `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>`,
+            pharmacy: `<svg class="w-10 h-10 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>`,
+            mart: `<svg class="w-10 h-10 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>`,
+            restaurant: `<svg class="w-10 h-10 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>`,
+            passport: `<svg class="w-10 h-10 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"></path></svg>`,
+            umbrella: `<svg class="w-10 h-10 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>`
+        };
+
+        const vocabData = {
+            cambodia: [
+                { id: 1, ko: '화장실', word: 'បនប់ទឹក', pron: '(번뚭뜩)', icon: icons.toilet },
+                { id: 2, ko: '약국', word: 'ឱសថស្ថាន', pron: '(오쏟쏘탄)', icon: icons.pharmacy },
+                { id: 3, ko: '마트', word: '마트', pron: '(맏)', icon: icons.mart },
+                { id: 4, ko: '식당', word: '식당', pron: '(항빠이)', icon: icons.restaurant },
+                { id: 5, ko: '여권', word: '리컷 츨롱 다엔', pron: '(여권)', icon: icons.passport },
+                { id: 6, ko: '우산', word: '우산', pron: '(찻)', icon: icons.umbrella }
+            ],
+            vietnam: [
+                { id: 1, ko: '화장실', word: 'Nhà vệ sinh', pron: '(냐 베 신)', icon: icons.toilet },
+                { id: 2, ko: '약국', word: 'Hiệu thuốc', pron: '(히에우 투옥)', icon: icons.pharmacy },
+                { id: 3, ko: '마트', word: 'Siêu thị', pron: '(시에우 티)', icon: icons.mart },
+                { id: 4, ko: '식당', word: 'Nhà hàng', pron: '(냐 항)', icon: icons.restaurant },
+                { id: 5, ko: '여권', word: 'Hộ chiếu', pron: '(호 찌에우)', icon: icons.passport },
+                { id: 6, ko: '우산', word: 'Cái ô', pron: '(까이 오)', icon: icons.umbrella }
+            ]
+        };
+
+        let currentLang = 'cambodia';
+        let flippedCards = [];
+        let matchedPairs = 0;
+        let moves = 0;
+        let isLocked = false;
+        let timerInterval;
+
+        function setLanguage(lang) {
+            currentLang = lang;
+            const btnCam = document.getElementById('btn-cambodia');
+            const btnVie = document.getElementById('btn-vietnam');
+            if(lang === 'cambodia') {
+                btnCam.className = "px-6 py-2 rounded-full font-bold text-white bg-blue-600 border-2 border-blue-600 shadow-md";
+                btnVie.className = "px-6 py-2 rounded-full font-bold text-gray-700 bg-white border-2 border-transparent shadow-md";
+            } else {
+                btnVie.className = "px-6 py-2 rounded-full font-bold text-white bg-red-600 border-2 border-red-600 shadow-md";
+                btnCam.className = "px-6 py-2 rounded-full font-bold text-gray-700 bg-white border-2 border-transparent shadow-md";
+            }
+            initGame();
+        }
+
+        function initGame() {
+            clearInterval(timerInterval);
+            const board = document.getElementById('game-board');
+            board.innerHTML = '';
+            flippedCards = [];
+            matchedPairs = 0;
+            moves = 0;
+            isLocked = true;
+            updateMovesDisplay();
+
+            const currentVocab = vocabData[currentLang];
+            let deck = [];
+            currentVocab.forEach(item => {
+                deck.push({ matchId: item.id, text: item.ko, subtext: '', icon: item.icon });
+                deck.push({ matchId: item.id, text: item.word, subtext: item.pron, icon: item.icon });
+            });
+
+            deck.sort(() => Math.random() - 0.5);
+
+            deck.forEach((cardData, index) => {
+                const cardEl = document.createElement('div');
+                cardEl.className = 'card flipped relative w-full aspect-[3/4] cursor-pointer perspective';
+                cardEl.dataset.matchId = cardData.matchId;
+                cardEl.innerHTML = `
+                    <div class="card-inner w-full h-full preserve-3d relative rotate-y-180">
+                        <div class="card-front absolute w-full h-full backface-hidden bg-gradient-to-br from-blue-100 to-blue-200 border-2 border-blue-300 rounded-xl flex items-center justify-center shadow-md">
+                            <span class="text-3xl text-blue-400 font-bold">?</span>
+                        </div>
+                        <div class="card-back absolute w-full h-full backface-hidden rotate-y-180 bg-white border-2 border-gray-200 rounded-xl flex flex-col items-center justify-center p-2 shadow-md">
+                            <div class="mb-2">${cardData.icon}</div>
+                            <span class="text-lg md:text-xl font-bold text-gray-800 text-center leading-tight">${cardData.text}</span>
+                            <span class="text-xs text-gray-400 mt-1">${cardData.subtext}</span>
+                        </div>
+                    </div>
+                `;
+                cardEl.addEventListener('click', () => flipCard(cardEl));
+                board.appendChild(cardEl);
+            });
+
+            startInitialCountdown();
+        }
+
+        function startInitialCountdown() {
+            let timeLeft = 10;
+            const timerDisplay = document.getElementById('timer-display');
+            const timeSpan = document.getElementById('time-left');
+            timerDisplay.classList.remove('hidden');
+            timeSpan.textContent = timeLeft;
+
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                timeSpan.textContent = timeLeft;
+                if (timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    timerDisplay.classList.add('hidden');
+                    document.querySelectorAll('.card').forEach(card => {
+                        card.classList.remove('flipped');
+                        card.querySelector('.card-inner').classList.remove('rotate-y-180');
+                    });
+                    setTimeout(() => { isLocked = false; }, 600);
+                }
+            }, 1000);
+        }
+
+        function flipCard(cardEl) {
+            if (isLocked || cardEl.classList.contains('flipped')) return;
+            cardEl.classList.add('flipped');
+            cardEl.querySelector('.card-inner').classList.add('rotate-y-180');
+            flippedCards.push(cardEl);
+            if (flippedCards.length === 2) {
+                moves++;
+                updateMovesDisplay();
+                checkForMatch();
+            }
+        }
+
+        function checkForMatch() {
+            const [c1, c2] = flippedCards;
+            if (c1.dataset.matchId === c2.dataset.matchId) {
+                c1.classList.add('matched'); c2.classList.add('matched');
+                matchedPairs++;
+                flippedCards = [];
+                if (matchedPairs === vocabData[currentLang].length) setTimeout(showSuccessModal, 600);
+            } else {
+                isLocked = true;
+                setTimeout(() => {
+                    c1.classList.remove('flipped'); c1.querySelector('.card-inner').classList.remove('rotate-y-180');
+                    c2.classList.remove('flipped'); c2.querySelector('.card-inner').classList.remove('rotate-y-180');
+                    flippedCards = []; isLocked = false;
+                }, 1000);
+            }
+        }
+
+        function updateMovesDisplay() { document.getElementById('moves-count').textContent = moves; }
+        function showSuccessModal() {
+            document.getElementById('final-moves').textContent = moves;
+            document.getElementById('success-modal').classList.remove('hidden');
+        }
+        function closeModalAndRestart() {
+            document.getElementById('success-modal').classList.add('hidden');
+            initGame();
+        }
+        window.onload = initGame;
+    </script>
+</body>
+</html>
